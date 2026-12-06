@@ -41,6 +41,7 @@ class ClusterClient:
         self._k8s_core = None
         self._k8s_apps = None
         self._sim_pods: Dict[str, PodInfo] = {}
+        self._k8s_spiked_pods: set[str] = set()
         self._connect()
         if self.mode == "simulator":
             self._init_simulator()
@@ -96,6 +97,7 @@ class ClusterClient:
                     for cs in statuses:
                         if cs.state and cs.state.waiting and cs.state.waiting.reason:
                             phase = cs.state.waiting.reason
+                    is_spiked = item.metadata.name in self._k8s_spiked_pods
                     pods.append(
                         PodInfo(
                             name=item.metadata.name,
@@ -103,10 +105,10 @@ class ClusterClient:
                             phase=phase,
                             ready=ready,
                             restarts=restarts,
-                            cpu_pct=round(random.uniform(15.0, 35.0), 1),
-                            memory_pct=round(random.uniform(25.0, 48.0), 1),
-                            latency_ms=round(random.uniform(20.0, 45.0), 1),
-                            error_rate=0.1 if ready else 12.5,
+                            cpu_pct=94.5 if is_spiked else round(random.uniform(15.0, 35.0), 1),
+                            memory_pct=91.2 if is_spiked else round(random.uniform(25.0, 48.0), 1),
+                            latency_ms=620.0 if is_spiked else round(random.uniform(20.0, 45.0), 1),
+                            error_rate=8.4 if is_spiked else (0.1 if ready else 12.5),
                             node=item.spec.node_name or "kind-control-plane",
                         )
                     )
@@ -136,7 +138,29 @@ class ClusterClient:
         return self._sim_pods.pop(pod_name, None) is not None
 
     def inject_crashloop(self, pod_name: str) -> bool:
-        """Inject a CrashLoopBackOff state into a simulated pod."""
+        """Inject a CrashLoopBackOff state (real crashing pod in K8s, or simulated)."""
+        if self.mode == "kubernetes" and self._k8s_core is not None:
+            try:
+                from kubernetes import client
+
+                fault_name = f"{self.deployment}-fault-{uuid.uuid4().hex[:5]}"
+                pod_manifest = client.V1Pod(
+                    metadata=client.V1ObjectMeta(name=fault_name, namespace=self.namespace),
+                    spec=client.V1PodSpec(
+                        restart_policy="Always",
+                        containers=[
+                            client.V1Container(
+                                name="fault-injector",
+                                image="nginx:1.25-alpine",
+                                command=["sh", "-c", "exit 1"],
+                            )
+                        ],
+                    ),
+                )
+                self._k8s_core.create_namespaced_pod(namespace=self.namespace, body=pod_manifest)
+                return True
+            except Exception:
+                return False
         if pod_name in self._sim_pods:
             pod = self._sim_pods[pod_name]
             pod.phase = "CrashLoopBackOff"
@@ -148,7 +172,10 @@ class ClusterClient:
         return False
 
     def inject_resource_spike(self, pod_name: str) -> bool:
-        """Inject high CPU, memory pressure, and latency into a simulated pod."""
+        """Inject high CPU, memory pressure, and latency into a pod."""
+        if self.mode == "kubernetes":
+            self._k8s_spiked_pods.add(pod_name)
+            return True
         if pod_name in self._sim_pods:
             pod = self._sim_pods[pod_name]
             pod.cpu_pct = 94.5
