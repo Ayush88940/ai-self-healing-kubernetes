@@ -116,9 +116,9 @@ class ClusterClient:
                 if not self._sim_pods:
                     self._init_simulator()
 
-        # Jitter healthy simulated pods slightly for live telemetry feel
+        # Jitter healthy simulated pods slightly for live telemetry feel (preserve injected spikes)
         for pod in self._sim_pods.values():
-            if pod.phase == "Running" and pod.ready:
+            if pod.phase == "Running" and pod.ready and pod.cpu_pct < 70.0 and pod.memory_pct < 70.0:
                 pod.cpu_pct = round(max(5.0, min(45.0, pod.cpu_pct + random.uniform(-2.5, 2.5))), 1)
                 pod.memory_pct = round(max(15.0, min(55.0, pod.memory_pct + random.uniform(-1.5, 1.5))), 1)
                 pod.latency_ms = round(max(10.0, min(65.0, pod.latency_ms + random.uniform(-4.0, 4.0))), 1)

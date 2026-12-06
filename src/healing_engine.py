@@ -50,11 +50,16 @@ class HealingEngine:
             ]
             return diagnoses
 
-        primary = anomalies[0]
+        # Prioritize specific pod-level anomalies before aggregate Replica Deficit
+        pod_anomalies = [d for d in anomalies if d.failure_class != "Replica Deficit (A < R)"]
+        primary = pod_anomalies[0] if pod_anomalies else anomalies[0]
         action_taken = primary.recommended_action
 
         # Execute allowlisted recovery action
         if primary.failure_class == "Replica Deficit (A < R)":
+            for p in pods:
+                if p.phase != "Running" or not p.ready:
+                    self.client.delete_pod(p.name)
             new_pod = self.client.reconcile_deployment()
             action_detail = f"Kubernetes Deployment controller created replacement pod {new_pod or 'via reconciliation'}."
         elif primary.recommended_action == "Replace Pod":
