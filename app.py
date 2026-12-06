@@ -24,7 +24,7 @@ st.markdown(
     """
     <style>
     .block-container {
-        padding-top: 1.5rem;
+        padding-top: 2.75rem;
         padding-bottom: 2rem;
     }
     div[data-testid="stMetric"] {
@@ -32,6 +32,7 @@ st.markdown(
         border: 1px solid #1F2937;
         border-radius: 6px;
         padding: 14px 16px;
+        min-height: 110px;
     }
     div[data-testid="stMetricLabel"] {
         font-size: 0.78rem;
@@ -211,14 +212,14 @@ def render_live_dashboard() -> None:
     k1.metric(
         "Cluster Health",
         "HEALTHY" if not anomalies else "DEGRADED",
-        delta="Nominal" if not anomalies else f"{len(anomalies)} active alert(s)",
+        delta="Nominal" if not anomalies else f"{len(anomalies)} alert(s)",
         delta_color="normal" if not anomalies else "inverse",
     )
-    k2.metric("Ready Replicas", f"{len(running_pods)} / {client.desired_replicas}")
-    k3.metric("Unhealthy Pods", len(failed_pods))
-    k4.metric("Anomaly Engine", "Isolation Forest", delta="Streaming" if st.session_state.live_stream else "Paused")
+    k2.metric("Ready Replicas", f"{len(running_pods)} / {client.desired_replicas}", delta="Desired state", delta_color="off")
+    k3.metric("Unhealthy Pods", len(failed_pods), delta="0 active faults" if not failed_pods else "Fault detected", delta_color="off")
+    k4.metric("ML Engine", "IsoForest", delta="Streaming" if st.session_state.live_stream else "Paused", delta_color="off")
     avg_mttr = round(sum(i.mttr_seconds for i in engine.incidents) / len(engine.incidents), 2) if engine.incidents else 0.0
-    k5.metric("Mean Time to Recover", f"{avg_mttr}s", delta=f"{len(engine.incidents)} resolved")
+    k5.metric("Avg MTTR", f"{avg_mttr}s", delta=f"{len(engine.incidents)} resolved", delta_color="off")
 
     tab_overview, tab_pipeline, tab_audit, tab_manifests = st.tabs(
         ["Cluster Overview", "Self-Healing Pipeline", "Incident Audit Log", "Manifests & Policy"]
