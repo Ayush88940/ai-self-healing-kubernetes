@@ -97,6 +97,9 @@ class ClusterClient:
                     for cs in statuses:
                         if cs.state and cs.state.waiting and cs.state.waiting.reason:
                             phase = cs.state.waiting.reason
+                    if item.metadata.deletion_timestamp is not None:
+                        phase = "Terminating"
+                    created_ts = item.metadata.creation_timestamp.timestamp() if item.metadata.creation_timestamp else time.time()
                     is_spiked = item.metadata.name in self._k8s_spiked_pods
                     pods.append(
                         PodInfo(
@@ -110,6 +113,7 @@ class ClusterClient:
                             latency_ms=620.0 if is_spiked else round(random.uniform(20.0, 45.0), 1),
                             error_rate=8.4 if is_spiked else (0.1 if ready else 12.5),
                             node=item.spec.node_name or "kind-control-plane",
+                            created_at=created_ts,
                         )
                     )
                 return pods

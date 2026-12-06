@@ -55,7 +55,7 @@ class AnomalyDetector:
         anomaly_score = round(float(np.clip(0.5 - raw_score * 1.8, 0.0, 1.0)), 3)
         ml_flagged = self.model.predict(features)[0] == -1
 
-        if pod.phase == "CrashLoopBackOff" or (not pod.ready and pod.restarts >= 3):
+        if pod.phase in ("CrashLoopBackOff", "Error", "Failed") or (not pod.ready and pod.restarts >= 3):
             return DiagnosisResult(
                 pod_name=pod.name,
                 is_anomaly=True,
@@ -64,6 +64,20 @@ class AnomalyDetector:
                 root_cause="Container repeatedly crashing after startup (exit/probe failure).",
                 recommended_action="Replace Pod",
                 severity="Critical",
+            )
+
+        # Allow startup grace period (20s) for newly scheduled Kubernetes pods
+        if pod.phase in ("Pending", "ContainerCreating", "PodInitializing", "Terminating") or (
+            pod.phase == "Running" and not pod.ready and pod.age_seconds < 20 and pod.restarts == 0
+        ):
+            return DiagnosisResult(
+                pod_name=pod.name,
+                is_anomaly=False,
+                anomaly_score=0.25,
+                failure_class="Starting / Reconciling",
+                root_cause=f"Pod in '{pod.phase}' within startup grace period ({pod.age_seconds}s).",
+                recommended_action="None",
+                severity="Healthy",
             )
 
         if pod.cpu_pct >= 85.0 or pod.memory_pct >= 85.0:

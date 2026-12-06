@@ -41,6 +41,8 @@ class HealingEngine:
         anomalies = [d for d in diagnoses if d.is_anomaly]
 
         if not anomalies:
+            if self.incidents and self.incidents[0].verification_status == "Pending":
+                self.incidents[0].verification_status = "Verified"
             self.last_loop_steps = [
                 {"stage": "Monitor", "status": "OK", "detail": f"Observed {len(pods)}/{self.client.desired_replicas} healthy pods."},
                 {"stage": "Detect", "status": "OK", "detail": "No anomalies detected by Isolation Forest or rules."},
@@ -58,10 +60,12 @@ class HealingEngine:
         # Execute allowlisted recovery action
         if primary.failure_class == "Replica Deficit (A < R)":
             for p in pods:
-                if p.phase != "Running" or not p.ready:
+                if p.phase in ("CrashLoopBackOff", "Error", "Failed") or (
+                    p.age_seconds >= 20 and (p.phase != "Running" or not p.ready)
+                ):
                     self.client.delete_pod(p.name)
             new_pod = self.client.reconcile_deployment()
-            action_detail = f"Kubernetes Deployment controller created replacement pod {new_pod or 'via reconciliation'}."
+            action_detail = f"Kubernetes Deployment controller reconciling replacement pod {new_pod or ''}.".strip()
         elif primary.recommended_action == "Replace Pod":
             self.client.delete_pod(primary.pod_name)
             new_pod = self.client.reconcile_deployment()
@@ -93,16 +97,23 @@ class HealingEngine:
             },
         ]
 
-        self.incidents.insert(
-            0,
-            IncidentRecord(
-                timestamp=datetime.now().strftime("%H:%M:%S"),
-                target=primary.pod_name,
-                failure_class=primary.failure_class,
-                anomaly_score=primary.anomaly_score,
-                action_taken=action_taken,
-                verification_status="Verified" if verified else "Pending",
-                mttr_seconds=mttr,
-            ),
-        )
+        if not (
+            self.incidents
+            and self.incidents[0].verification_status == "Pending"
+            and self.incidents[0].target == primary.pod_name
+        ):
+            self.incidents.insert(
+                0,
+                IncidentRecord(
+                    timestamp=datetime.now().strftime("%H:%M:%S"),
+                    target=primary.pod_name,
+                    failure_class=primary.failure_class,
+                    anomaly_score=primary.anomaly_score,
+                    action_taken=action_taken,
+                    verification_status="Verified" if verified else "Pending",
+                    mttr_seconds=mttr,
+                ),
+            )
+        elif verified:
+            self.incidents[0].verification_status = "Verified"
         return self.detector.evaluate_cluster(updated_pods, self.client.desired_replicas)
